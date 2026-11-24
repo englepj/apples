@@ -249,7 +249,7 @@ def shift_graph_png(d: float, s: float, graph: str | None = None) -> bytes:
 
 
 # --------------------------------------------------------------------------
-# Numeric market: surplus, price ceilings and floors
+# Numeric market: surplus, price controls, taxes, subsidies, externalities
 # --------------------------------------------------------------------------
 def _shoelace(poly: list[tuple[float, float]]) -> tuple[float, tuple[float, float]]:
     """Area and centroid of a polygon (repeated points are fine)."""
@@ -264,30 +264,60 @@ def _shoelace(poly: list[tuple[float, float]]) -> tuple[float, tuple[float, floa
     return abs(a) / 2, (cx / (3 * a), cy / (3 * a))
 
 
-def market_outcome(control: tuple[str, float] | None) -> dict:
-    """CS, PS and deadweight loss in MARKET, with an optional ("ceiling"|"floor", price).
+def market_outcome(control: tuple | None) -> dict:
+    """CS, PS, government money and deadweight loss in MARKET under an optional policy:
+      ("ceiling" | "floor", price)
+      ("tax" | "subsidy", amount, "sellers" | "buyers")   per-crate wedge
+      ("externality", e)        e > 0 benefit / e < 0 cost to outsiders per crate
+      ("externality_fix", e)    the same, plus the per-crate tax/subsidy that corrects it
     Assumes the crates that do trade go to the highest-value buyers and come from
     the lowest-cost sellers."""
     a, b, c, d = (MARKET[k] for k in "abcd")
     qe = (a - c) / (b + d)
     pe = a - b * qe
-    kind, pc = control if control else (None, None)
+    kind = control[0] if control else None
+    pc = control[1] if kind in ("ceiling", "floor") else None
     binding = (kind == "ceiling" and pc < pe) or (kind == "floor" and pc > pe)
-    if binding:
-        qt, pp = min((a - pc) / b, (pc - c) / d), pc
+    e = control[1] if kind in ("externality", "externality_fix") else 0
+    side = control[2] if kind in ("tax", "subsidy") and len(control) > 2 else "sellers"
+    # wedge w = buyer price - seller price (+ for a tax, - for a subsidy)
+    if kind in ("tax", "subsidy"):
+        w = control[1] if kind == "tax" else -control[1]
+    elif kind == "externality_fix":
+        w = -e  # tax an external cost, subsidize an external benefit
     else:
-        qt, pp = qe, pe
+        w = 0
+    if binding:
+        qt = min((a - pc) / b, (pc - c) / d)
+        pbuy = psell = pc
+    else:
+        qt = (a - c - w) / (b + d)
+        pbuy = a - b * qt
+        psell = pbuy - w
     value, cost = a - b * qt, c + d * qt  # last buyer's value, last seller's cost
+    gov = w * qt  # + revenue, - spending
+    lo, hi = sorted((pbuy, psell))
     polys = {
-        "cs": [(0, pp), (0, a), (qt, value), (qt, pp)],
-        "ps": [(0, c), (0, pp), (qt, pp), (qt, cost)],
-        "dwl": [(qt, value), (qe, pe), (qt, cost)] if qt < qe - 1e-9 else [],
+        "cs": [(0, pbuy), (0, a), (qt, value), (qt, pbuy)],
+        "ps": [(0, c), (0, psell), (qt, psell), (qt, cost)],
+        "gov": [(0, lo), (0, hi), (qt, hi), (qt, lo)] if abs(gov) > 1e-9 else [],
     }
+    # social curves: marginal social benefit / cost
+    msb = lambda q: a + max(e, 0) - b * q  # noqa: E731
+    msc = lambda q: c + max(-e, 0) + d * q  # noqa: E731
+    qstar = (a - c + e) / (b + d)
+    if e:
+        polys["dwl"] = ([(qt, msb(qt)), (qstar, msb(qstar)), (qt, msc(qt))]
+                        if abs(qt - qstar) > 1e-9 else [])
+    else:
+        polys["dwl"] = [(qt, value), (qe, pe), (qt, cost)] if abs(qt - qe) > 1e-9 else []
     areas = {k: _shoelace(v)[0] if v else 0.0 for k, v in polys.items()}
-    return dict(qe=qe, pe=pe, qt=qt, pp=pp, binding=binding, kind=kind, pc=pc,
-                qd=(a - pp) / b, qs=(pp - c) / d, polys=polys,
-                cs=areas["cs"], ps=areas["ps"], dwl=areas["dwl"],
-                ts=areas["cs"] + areas["ps"])
+    return dict(qe=qe, pe=pe, qt=qt, pp=pbuy, pbuy=pbuy, psell=psell, binding=binding,
+                kind=kind, pc=pc, w=w, side=side, e=e, qstar=qstar,
+                msb=msb, msc=msc,
+                qd=(a - pbuy) / b, qs=(psell - c) / d, polys=polys,
+                cs=areas["cs"], ps=areas["ps"], gov=gov, dwl=areas["dwl"],
+                ts=areas["cs"] + areas["ps"] + gov)
 
 
 def _money(v: float, sign: bool = False) -> str:
@@ -298,69 +328,161 @@ def _money(v: float, sign: bool = False) -> str:
     return ("−" if v < 0 else "") + body
 
 
+def _policy_name(control) -> str:
+    kind = control[0]
+    if kind in ("tax", "subsidy"):
+        return f"With the ${control[1]:g} {kind}"
+    if kind == "externality_fix":
+        return f"With the ${abs(control[1]):g} {'tax' if control[1] < 0 else 'subsidy'}"
+    return "With the control"
+
+
 def surplus_table_md(control) -> str:
+    kind = control[0]
+    if kind in ("externality", "externality_fix"):
+        free = market_outcome(("externality", control[1]))
+        cols = [("Free market", free)]
+        if kind == "externality_fix":
+            cols.append((_policy_name(control), market_outcome(control)))
+        out = ["| | " + " | ".join(n for n, _ in cols) + " |",
+               "|---|" + "---:|" * len(cols)]
+        out.append("| Crates sold | " + " | ".join(f"{m['qt']:g}" for _, m in cols) + " |")
+        out.append("| Best for society | " + " | ".join(f"{m['qstar']:g}" for _, m in cols) + " |")
+        if kind == "externality_fix":
+            out.append("| Tax revenue (+) or subsidy cost (−) | "
+                       + " | ".join(_money(m["gov"]) for _, m in cols) + " |")
+        out.append("| Deadweight loss | " + " | ".join(_money(m["dwl"]) for _, m in cols) + " |")
+        return "\n".join(out)
     before, after = market_outcome(None), market_outcome(control)
-    rows = [("Consumer surplus", "cs"), ("Producer surplus", "ps"),
-            ("Total surplus", "ts"), ("Deadweight loss", "dwl")]
-    out = ["| | Free market | With the control | Change |", "|---|---:|---:|---:|"]
+    rows = [("Consumer surplus", "cs"), ("Producer surplus", "ps")]
+    if kind == "tax":
+        rows.append(("Tax revenue", "gov"))
+    elif kind == "subsidy":
+        rows.append(("Subsidy cost to taxpayers", "gov"))
+    rows += [("Total surplus", "ts"), ("Deadweight loss", "dwl")]
+    first = "No policy" if kind in ("tax", "subsidy") else "Free market"
+    out = [f"| | {first} | {_policy_name(control)} | Change |", "|---|---:|---:|---:|"]
     for label, k in rows:
         out.append(f"| {label} | {_money(before[k])} | {_money(after[k])} | "
                    f"{_money(after[k] - before[k], sign=True)} |")
     return "\n".join(out)
 
 
+GOV_COLOR = "#16a34a"
+MSB_COLOR = "#0d9488"
+MSC_COLOR = "#b91c1c"
+
+
 @st.cache_data(show_spinner=False)
 def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
-                      labels: str = "points") -> bytes:
+                      labels: str = "points", hide_policy: bool = False) -> bytes:
     a, b, c, d = (MARKET[k] for k in "abcd")
     m = market_outcome(control)
+    kind = m["kind"]
+    show_policy = revealed or not hide_policy
     fig, ax = plt.subplots(figsize=(6.4, 5.0), dpi=130)
-    qmax, pmax = 20, 20
+    qmax, pmax = 20, 24 if kind in ("externality", "externality_fix") else 20
     ax.plot([0, qmax], [a, a - b * qmax], color=DEMAND_COLOR, lw=2.6, zorder=3)
     ax.plot([0, qmax], [c, c + d * qmax], color=SUPPLY_COLOR, lw=2.6, zorder=3)
     ax.text(19.0, 2.2, "D", color=DEMAND_COLOR, fontsize=14, weight="bold")
     ax.text(18.9, c + d * 18.9 + 0.7, "S", color=SUPPLY_COLOR, fontsize=14, weight="bold")
 
-    if control:
-        kind, pc = control
+    extra_intercepts = []  # (q, p, color) of policy / social curves
+    if kind in ("ceiling", "floor"):
+        pc = m["pc"]
         ax.axhline(pc, color=CONTROL_COLOR, ls="--", lw=2, zorder=4)
         tag = f"Price {kind} ${pc:g}"
         if revealed and not m["binding"]:
             tag += " (not binding)"
         ax.text(0.3, pc + 0.35, tag, color=CONTROL_COLOR, fontsize=11, weight="bold")
+    elif kind in ("tax", "subsidy") and show_policy:
+        w, word = m["w"], kind
+        if m["side"] == "sellers":  # supply moves by the wedge
+            c2 = c + w
+            ax.plot([0, qmax], [c2, c2 + d * qmax], color=SUPPLY_COLOR, lw=2.2, ls="--", zorder=3)
+            name = "S + tax" if w > 0 else "S − subsidy"
+            xl = 16.0 if w > 0 else 17.6
+            ax.text(xl, c2 + d * xl + 0.8, name, color=SUPPLY_COLOR,
+                    fontsize=12, weight="bold", ha="center")
+            extra_intercepts.append((0, c2, SUPPLY_COLOR) if c2 >= 0 else (-c2 / d, 0, SUPPLY_COLOR))
+        else:  # demand moves by the wedge
+            a2 = a - w
+            ax.plot([0, qmax], [a2, a2 - b * qmax], color=DEMAND_COLOR, lw=2.2, ls="--", zorder=3)
+            name = "D − tax" if w > 0 else f"D + {word}"
+            ax.text(a2 - 2.6, 2.2, name, color=DEMAND_COLOR, fontsize=12, weight="bold",
+                    ha="right")
+            extra_intercepts.append((0, a2, DEMAND_COLOR))
+    elif kind in ("externality", "externality_fix"):
+        e = m["e"]
+        if e > 0:
+            ax.plot([0, qmax], [a + e, a + e - b * qmax], color=MSB_COLOR, lw=2.4, ls="--", zorder=3)
+            name = "MSB" + (" = D + subsidy" if kind == "externality_fix" and revealed else "")
+            ax.text(16.3, a + e - b * 16.3 + 0.8, name, color=MSB_COLOR, fontsize=12, weight="bold")
+            extra_intercepts.append((0, a + e, MSB_COLOR))
+        else:
+            ax.plot([0, qmax], [c - e, c - e + d * qmax], color=MSC_COLOR, lw=2.4, ls="--", zorder=3)
+            name = "MSC" + (" = S + tax" if kind == "externality_fix" and revealed else "")
+            ax.text(13.0, c - e + d * 13.0 + 1.1, name, color=MSC_COLOR, fontsize=12, weight="bold")
+            extra_intercepts.append((0, c - e, MSC_COLOR))
 
     if revealed:
         fills = {"cs": (DEMAND_COLOR, "CS"), "ps": (SUPPLY_COLOR, "PS"),
+                 "gov": (GOV_COLOR, "Tax revenue" if m["gov"] > 0 else "Subsidy cost"),
                  "dwl": (DWL_COLOR, "DWL")}
         show = {"cs": ["cs"], "ps": ["ps"], "ts": ["cs", "ps"],
-                "all": ["cs", "ps", "dwl"], "eq": []}[shade]
+                "all": ["cs", "ps", "gov", "dwl"], "eq": []}[shade]
+        if kind in ("externality", "externality_fix"):
+            show = ["dwl"] if shade != "eq" else []  # the lesson is the lost triangle
         for k in show:
             poly = m["polys"][k]
             if not poly:
                 continue
             color, name = fills[k]
             area, (cx, cy) = _shoelace(poly)
-            ax.fill([x for x, _ in poly], [y for _, y in poly], color=color,
-                    alpha=0.42 if k == "dwl" else 0.22, zorder=1,
-                    hatch="///" if k == "dwl" else None, edgecolor=color if k == "dwl" else None)
-            label = f"{name} = {_money(area)}"
-            if area < 15:  # small triangle: label beside it with a pointer
-                dx, dy = (2.8, -2.8) if m["kind"] == "floor" else (3.5, 3.0)
+            xs, ys = [x for x, _ in poly], [y for _, y in poly]
+            if k == "gov" and m["gov"] < 0:  # subsidy overlaps CS and PS: outline only
+                ax.fill(xs, ys, facecolor="none", edgecolor=color, hatch="\\\\\\", lw=1.6, zorder=2)
+            else:
+                ax.fill(xs, ys, color=color, alpha=0.42 if k == "dwl" else 0.22, zorder=1,
+                        hatch="///" if k == "dwl" else None,
+                        edgecolor=color if k == "dwl" else None)
+            label = f"{name} = {_money(abs(area) if k != 'gov' else abs(m['gov']))}"
+            if k == "gov" and m["gov"] < 0:
+                ax.annotate(label, (m["qt"] - 1, (m["pbuy"] + m["psell"]) / 2),
+                            xytext=(m["qt"] + 0.6, 3.2), fontsize=11, weight="bold", color=GOV_COLOR,
+                            arrowprops=dict(arrowstyle="-", color=GOV_COLOR, lw=1))
+            elif k == "gov":
+                ax.text(cx, cy, label, ha="center", va="center", fontsize=11, weight="bold",
+                        color="#14532d", zorder=6)
+            elif k == "ps" and kind == "subsidy":  # keep clear of the hatched cost box
+                ax.text(0.3, 4.4, label, ha="left", va="center", fontsize=11.5,
+                        weight="bold", color="#1f2937", zorder=6)
+            elif area < 15:  # small triangle: label beside it with a pointer
+                if kind == "floor":
+                    dx, dy = 2.8, -2.8
+                elif kind in ("subsidy",) or (kind == "externality" and m["e"] > 0):
+                    dx, dy = 2.2, 3.2
+                elif kind == "externality":
+                    dx, dy = 3.2, -3.4
+                else:
+                    dx, dy = 3.5, 3.0
                 ax.annotate(label, (cx, cy), xytext=(cx + dx, cy + dy),
                             fontsize=11, weight="bold", color="#374151",
                             arrowprops=dict(arrowstyle="-", color="#374151", lw=1))
             else:
                 ax.text(cx, cy, label, ha="center", va="center", fontsize=11.5,
                         weight="bold", color="#1f2937", zorder=6)
+        if kind == "externality_fix":
+            ax.text(m["qstar"] + 0.5, 1.0, "No DWL", fontsize=11, weight="bold", color="#374151")
         # shortage / surplus at the control price
-        if control and m["binding"]:
+        if kind in ("ceiling", "floor") and m["binding"]:
             qs, qd, pc = m["qs"], m["qd"], m["pc"]
             lo, hi = sorted((qs, qd))
-            y = pc - 1.5 if m["kind"] == "ceiling" else pc + 0.9
+            y = pc - 1.5 if kind == "ceiling" else pc + 0.9
             ax.annotate("", xy=(hi, y), xytext=(lo, y),
                         arrowprops=dict(arrowstyle="<->", color=CONTROL_COLOR, lw=1.8))
-            word = "Shortage" if m["kind"] == "ceiling" else "Surplus"
-            ax.text((lo + hi) / 2, y + (-0.75 if m["kind"] == "ceiling" else 0.35),
+            word = "Shortage" if kind == "ceiling" else "Surplus"
+            ax.text((lo + hi) / 2, y + (-0.75 if kind == "ceiling" else 0.35),
                     f"{word} = {hi - lo:g}", ha="center", color=CONTROL_COLOR,
                     fontsize=11, weight="bold")
             ax.plot([m["qt"]] * 2, [0, pc], ls=":", color=CONTROL_COLOR, lw=1.2)
@@ -376,13 +498,16 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
 
     point(0, a, DEMAND_COLOR, (8, -4))
     point(0, c, SUPPLY_COLOR, (8, -4))
+    for q, p, color in extra_intercepts:
+        point(q, p, color, (8, -4) if q == 0 else (6, 6))
     if labels == "points" or revealed:
-        ax.plot([m["qe"]] * 2, [0, m["pe"]], ls=":", color="black", lw=1)
-        ax.plot([0, m["qe"]], [m["pe"]] * 2, ls=":", color="black", lw=1)
-        point(m["qe"], m["pe"], "black", (12, -4))
-        if control and m["binding"]:
+        mkt_color = OLD_COLOR if (kind in ("tax", "subsidy", "externality_fix") and show_policy) else "black"
+        ax.plot([m["qe"]] * 2, [0, m["pe"]], ls=":", color=mkt_color, lw=1)
+        ax.plot([0, m["qe"]], [m["pe"]] * 2, ls=":", color=mkt_color, lw=1)
+        point(m["qe"], m["pe"], mkt_color, (12, -4))
+        if kind in ("ceiling", "floor") and m["binding"]:
             pc, qt = m["pc"], m["qt"]
-            if m["kind"] == "ceiling":
+            if kind == "ceiling":
                 point(m["qs"], pc, SUPPLY_COLOR, (-58, 6))
                 point(m["qd"], pc, DEMAND_COLOR, (8, 4))
                 point(qt, a - b * qt, DEMAND_COLOR, (8, 4))
@@ -390,6 +515,18 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
                 point(m["qd"], pc, DEMAND_COLOR, (-62, 6))
                 point(m["qs"], pc, SUPPLY_COLOR, (6, -16))
                 point(qt, c + d * qt, SUPPLY_COLOR, (-60, -14))
+        elif (kind in ("tax", "subsidy") and show_policy) or kind == "externality_fix":
+            qt, pb, ps_ = m["qt"], m["pbuy"], m["psell"]
+            ax.plot([qt] * 2, [0, max(pb, ps_)], ls=":", color="black", lw=1)
+            up, down = (8, 4), (8, -16)
+            point(qt, pb, DEMAND_COLOR, up if pb > ps_ else (-62, -16))
+            point(qt, ps_, SUPPLY_COLOR, down if pb > ps_ else (-62, 4))
+        elif kind == "externality" and revealed:
+            qs_ = m["qstar"]
+            col = MSB_COLOR if m["e"] > 0 else MSC_COLOR
+            p_star = m["msc"](qs_)
+            ax.plot([qs_] * 2, [0, p_star], ls=":", color=col, lw=1.2)
+            point(qs_, p_star, col, (8, 6) if m["e"] > 0 else (-70, 6))
 
     ax.set_xlim(0, qmax)
     ax.set_ylim(0, pmax)
@@ -408,13 +545,19 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
     return buf.getvalue()
 
 
+TABLE_KINDS = ("control", "tax", "subsidy", "externality")
+
+
 def show_graph(sc: dict, revealed: bool = True) -> None:
+    if sc.get("graph") == "none":
+        return
     if "num" in sc:
         control = sc["num"]["control"]
         st.image(numeric_graph_png(tuple(control) if control else None, sc["num"]["shade"],
-                                   revealed, sc["num"].get("labels", "points")),
+                                   revealed, sc["num"].get("labels", "points"),
+                                   sc["num"].get("pre") == "market"),
                  width="stretch")
-        if revealed and sc["kind"] == "control":
+        if revealed and control and sc["kind"] in TABLE_KINDS:
             st.markdown(surplus_table_md(tuple(control)))
         return
     st.image(shift_graph_png(sc["d"], sc["s"], sc.get("graph")), width="stretch")
@@ -542,7 +685,7 @@ def _student_panel(code: str, token: str) -> None:
         st.write(sc["why"])
         if "num" in sc:
             show_graph(sc)
-        else:
+        elif sc.get("graph") != "none":
             with st.expander("Show the graph"):
                 show_graph(sc)
 

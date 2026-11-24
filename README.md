@@ -18,8 +18,12 @@ Pick a game from the sidebar:
 - **📈 Shift Happens**: supply and demand shifts. A news event goes on the projector
   ("A late frost hits the Yakima Valley..."), students vote A–D on their phones after
   scanning a QR code, and the reveal shows the answer, the before/after graph, and a
-  one-line explanation. 20 scenarios: which curve shifts, shift vs. movement along,
-  price and quantity, and double shifts. A second deck (12 questions) works one market
+  one-line explanation. The deck opens with 16 government questions on the peaches market:
+  a $3-per-crate tax (how it shifts supply, who bears it, revenue, who loses how much,
+  deadweight loss, taxing buyers vs. sellers), a $3 subsidy (the mirror image), and
+  externalities (a $3 cost to neighbors and a $3 benefit to others, where the same tax and
+  subsidy now remove the deadweight loss). Then 20 shift scenarios: which curve shifts,
+  shift vs. movement along, price and quantity, and double shifts. A third deck (12 questions) works one market
   on a gridded graph with labeled intercepts and points: consumer and producer surplus,
   then a price ceiling and a price floor (shortage or surplus, who wins and loses by how
   much, deadweight loss, and non-binding controls). The reveal shades CS, PS and DWL with
@@ -74,9 +78,11 @@ students' phones to the projector.
    each phone gets a random token, so nothing about students is stored.
 3. Voting opens on each question. Bars stay hidden until you **Close voting** or
    **Reveal**, so early votes don't steer the room (flip **Live bars** to show them).
-4. **Deck settings** picks a deck (**Shifts**, **Surplus & price controls**, or
-   **Everything**), narrows it to question types or specific scenarios, and can shuffle.
-   On surplus and price-control questions the graph is shown with the question, since
+4. **Deck settings** picks a deck (**Taxes, subsidies & externalities**, **Shifts**,
+   **Surplus & price controls**, or **Everything**), narrows it to question types or
+   specific scenarios, and can shuffle. A new presenter screen starts with the government
+   questions first.
+   On the numeric questions the graph is shown with the question, since
    students need the labeled points to calculate.
    **Class summary** downloads per-question counts and % correct (aggregate only).
 
