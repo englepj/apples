@@ -548,7 +548,14 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
 TABLE_KINDS = ("control", "tax", "subsidy", "externality")
 
 
-def show_graph(sc: dict, revealed: bool = True) -> None:
+def show_table(sc: dict) -> None:
+    """Before/after table of who wins and loses (numeric policy questions only)."""
+    control = sc.get("num", {}).get("control")
+    if control and sc["kind"] in TABLE_KINDS:
+        st.markdown(surplus_table_md(tuple(control)))
+
+
+def show_graph(sc: dict, revealed: bool = True, table: bool = True) -> None:
     if sc.get("graph") == "none":
         return
     if "num" in sc:
@@ -557,8 +564,8 @@ def show_graph(sc: dict, revealed: bool = True) -> None:
                                    revealed, sc["num"].get("labels", "points"),
                                    sc["num"].get("pre") == "market"),
                  width="stretch")
-        if revealed and control and sc["kind"] in TABLE_KINDS:
-            st.markdown(surplus_table_md(tuple(control)))
+        if revealed and table:
+            show_table(sc)
         return
     st.image(shift_graph_png(sc["d"], sc["s"], sc.get("graph")), width="stretch")
     if sc["kind"] == "double":
@@ -715,7 +722,11 @@ PRESENTER_CSS = """
 .sh-q-market { font-size: 1.6rem; font-weight: 700; margin: .2rem 0 .4rem; }
 .sh-q-text { font-size: 2.1rem; line-height: 1.3; margin-bottom: .8rem; }
 .sh-opt { font-size: 1.45rem; margin: .25rem 0; }
-.sh-room { font-size: 3rem; font-weight: 800; letter-spacing: .12em; line-height: 1; }
+.sh-q-market.sh-compact { font-size: 1.3rem; }
+.sh-q-text.sh-compact { font-size: 1.6rem; line-height: 1.28; margin-bottom: .5rem; }
+.sh-opt.sh-compact { font-size: 1.25rem; margin: .2rem 0; }
+.block-container { padding-top: 1.6rem; }
+.sh-room { font-size: 2.4rem; font-weight: 800; letter-spacing: .08em; line-height: 1; }
 .sh-count { font-size: 1.6rem; font-weight: 700; }
 </style>
 """
@@ -802,20 +813,28 @@ def presenter_view(unlocked: bool | None = None) -> None:
     sc = SCENARIO_BY_ID[room["order"][room["pos"]]]
     phase = room["phase"]
 
-    # ---- header: question | join info
-    left, right = st.columns([3, 1], gap="large")
+    # ---- header: question | graph | join info, all on one screen
+    has_graph = sc.get("graph") != "none" and ("num" in sc or phase == "revealed")
+    if has_graph:
+        left, mid, right = st.columns([4.2, 4.2, 1.3], gap="medium")
+    else:
+        (left, right), mid = st.columns([3, 1], gap="large"), None
+    compact = " sh-compact" if has_graph else ""
     with left:
         st.markdown(
             f"<div class='sh-q-kind'>Question {room['pos'] + 1} of {len(room['order'])}"
             f" · {KIND_LABELS[sc['kind']]}</div>"
-            f"<div class='sh-q-market'>Market: {sc['market']}</div>"
-            f"<div class='sh-q-text'>{sc['text']}</div>",
+            f"<div class='sh-q-market{compact}'>Market: {sc['market']}</div>"
+            f"<div class='sh-q-text{compact}'>{sc['text']}</div>",
             unsafe_allow_html=True,
         )
         for i, opt in enumerate(sc["options"]):
             mark = "✅ " if phase == "revealed" and i == sc["answer"] else ""
-            st.markdown(f"<div class='sh-opt'>{mark}<b>{LETTERS[i]}.</b> {opt}</div>",
+            st.markdown(f"<div class='sh-opt{compact}'>{mark}<b>{LETTERS[i]}.</b> {opt}</div>",
                         unsafe_allow_html=True)
+    if mid is not None:
+        with mid:
+            show_graph(sc, revealed=phase == "revealed", table=False)
     with right:
         base = _base_url()
         extra = "".join(f"{k}={v}&" for k, v in _LINK_PARAMS.items())
@@ -859,16 +878,13 @@ def presenter_view(unlocked: bool | None = None) -> None:
                           help="Off by default so early votes don't steer the room.")
 
     # ---- live tally + reveal
-    tally_col, graph_col = st.columns([1, 1], gap="large")
+    tally_col, why_col = st.columns([1, 1], gap="large")
     with tally_col:
         _presenter_live(code, show_live)
-    with graph_col:
-        if "num" in sc:
-            show_graph(sc, revealed=phase == "revealed")
-        elif phase == "revealed":
-            show_graph(sc)
-    if phase == "revealed":
-        st.info(sc["why"])
+    with why_col:
+        if phase == "revealed":
+            st.info(sc["why"])
+            show_table(sc)
 
     # ---- end-of-class summary (aggregate counts only)
     with st.expander("Class summary"):
