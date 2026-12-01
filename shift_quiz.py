@@ -39,7 +39,8 @@ try:
 except ImportError:  # app still works, just without the QR image
     segno = None
 
-from shift_scenarios import DECKS, KIND_LABELS, MARKET, SCENARIO_BY_ID, SCENARIOS
+from shift_scenarios import (DECKS, DEFAULT_DECK, KIND_LABELS, MARKETS, SCENARIO_BY_ID,
+                             SCENARIOS)
 
 LETTERS = "ABCDE"
 ROOM_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ"  # no I or O
@@ -264,15 +265,15 @@ def _shoelace(poly: list[tuple[float, float]]) -> tuple[float, tuple[float, floa
     return abs(a) / 2, (cx / (3 * a), cy / (3 * a))
 
 
-def market_outcome(control: tuple | None) -> dict:
-    """CS, PS, government money and deadweight loss in MARKET under an optional policy:
+def market_outcome(control: tuple | None, mkey: str = "peaches") -> dict:
+    """CS, PS, government money and deadweight loss in MARKETS[mkey] under an optional policy:
       ("ceiling" | "floor", price)
       ("tax" | "subsidy", amount, "sellers" | "buyers")   per-crate wedge
       ("externality", e)        e > 0 benefit / e < 0 cost to outsiders per crate
       ("externality_fix", e)    the same, plus the per-crate tax/subsidy that corrects it
     Assumes the crates that do trade go to the highest-value buyers and come from
     the lowest-cost sellers."""
-    a, b, c, d = (MARKET[k] for k in "abcd")
+    a, b, c, d = (MARKETS[mkey][k] for k in "abcd")
     qe = (a - c) / (b + d)
     pe = a - b * qe
     kind = control[0] if control else None
@@ -337,23 +338,24 @@ def _policy_name(control) -> str:
     return "With the control"
 
 
-def surplus_table_md(control) -> str:
+def surplus_table_md(control, mkey: str = "peaches") -> str:
     kind = control[0]
+    unit = MARKETS[mkey].get("unit_word", "Crates").capitalize()
     if kind in ("externality", "externality_fix"):
-        free = market_outcome(("externality", control[1]))
+        free = market_outcome(("externality", control[1]), mkey)
         cols = [("Free market", free)]
         if kind == "externality_fix":
-            cols.append((_policy_name(control), market_outcome(control)))
+            cols.append((_policy_name(control), market_outcome(control, mkey)))
         out = ["| | " + " | ".join(n for n, _ in cols) + " |",
                "|---|" + "---:|" * len(cols)]
-        out.append("| Crates sold | " + " | ".join(f"{m['qt']:g}" for _, m in cols) + " |")
+        out.append(f"| {unit} sold | " + " | ".join(f"{m['qt']:g}" for _, m in cols) + " |")
         out.append("| Best for society | " + " | ".join(f"{m['qstar']:g}" for _, m in cols) + " |")
         if kind == "externality_fix":
             out.append("| Tax revenue (+) or subsidy cost (−) | "
                        + " | ".join(_money(m["gov"]) for _, m in cols) + " |")
         out.append("| Deadweight loss | " + " | ".join(_money(m["dwl"]) for _, m in cols) + " |")
         return "\n".join(out)
-    before, after = market_outcome(None), market_outcome(control)
+    before, after = market_outcome(None, mkey), market_outcome(control, mkey)
     rows = [("Consumer surplus", "cs"), ("Producer surplus", "ps")]
     if kind == "tax":
         rows.append(("Tax revenue", "gov"))
@@ -375,16 +377,18 @@ MSC_COLOR = "#b91c1c"
 
 @st.cache_data(show_spinner=False)
 def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
-                      labels: str = "points", hide_policy: bool = False) -> bytes:
-    a, b, c, d = (MARKET[k] for k in "abcd")
-    m = market_outcome(control)
+                      labels: str = "points", hide_policy: bool = False,
+                      mkey: str = "peaches") -> bytes:
+    M = MARKETS[mkey]
+    a, b, c, d = (M[k] for k in "abcd")
+    m = market_outcome(control, mkey)
     kind = m["kind"]
     show_policy = revealed or not hide_policy
     fig, ax = plt.subplots(figsize=(6.4, 5.0), dpi=130)
     qmax, pmax = 20, 24 if kind in ("externality", "externality_fix") else 20
     ax.plot([0, qmax], [a, a - b * qmax], color=DEMAND_COLOR, lw=2.6, zorder=3)
     ax.plot([0, qmax], [c, c + d * qmax], color=SUPPLY_COLOR, lw=2.6, zorder=3)
-    ax.text(19.0, 2.2, "D", color=DEMAND_COLOR, fontsize=14, weight="bold")
+    ax.text(min((a - 1) / b, 19.0), 2.2, "D", color=DEMAND_COLOR, fontsize=14, weight="bold")
     ax.text(18.9, c + d * 18.9 + 0.7, "S", color=SUPPLY_COLOR, fontsize=14, weight="bold")
 
     extra_intercepts = []  # (q, p, color) of policy / social curves
@@ -459,7 +463,7 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
                         weight="bold", color="#1f2937", zorder=6)
             elif area < 15:  # small triangle: label beside it with a pointer
                 if kind == "floor":
-                    dx, dy = 2.8, -2.8
+                    dx, dy = (2.8, -2.8) if area < 6 else (4.5, -4.2)
                 elif kind in ("subsidy",) or (kind == "externality" and m["e"] > 0):
                     dx, dy = 2.2, 3.2
                 elif kind == "externality":
@@ -504,7 +508,8 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
         mkt_color = OLD_COLOR if (kind in ("tax", "subsidy", "externality_fix") and show_policy) else "black"
         ax.plot([m["qe"]] * 2, [0, m["pe"]], ls=":", color=mkt_color, lw=1)
         ax.plot([0, m["qe"]], [m["pe"]] * 2, ls=":", color=mkt_color, lw=1)
-        point(m["qe"], m["pe"], mkt_color, (12, -4))
+        crowded = kind == "ceiling" and m["binding"] and m["pe"] - m["pc"] < 1.5
+        point(m["qe"], m["pe"], mkt_color, (10, 8) if crowded else (12, -4))
         if kind in ("ceiling", "floor") and m["binding"]:
             pc, qt = m["pc"], m["qt"]
             if kind == "ceiling":
@@ -512,7 +517,7 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
                 point(m["qd"], pc, DEMAND_COLOR, (8, 4))
                 point(qt, a - b * qt, DEMAND_COLOR, (8, 4))
             else:
-                point(m["qd"], pc, DEMAND_COLOR, (-62, 6))
+                point(m["qd"], pc, DEMAND_COLOR, (-62, 6) if m["qd"] >= 8 else (8, 6))
                 point(m["qs"], pc, SUPPLY_COLOR, (6, -16))
                 point(qt, c + d * qt, SUPPLY_COLOR, (-60, -14))
         elif (kind in ("tax", "subsidy") and show_policy) or kind == "externality_fix":
@@ -534,8 +539,8 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
     ax.set_yticks(range(0, pmax + 1, 2))
     ax.set_yticklabels([f"${v}" for v in range(0, pmax + 1, 2)])
     ax.grid(True, color="#d1d5db", lw=0.6, zorder=0)
-    ax.set_xlabel(f"Quantity ({MARKET['q_unit']})", fontsize=11)
-    ax.set_ylabel("Price ($ per crate)", fontsize=11)
+    ax.set_xlabel(f"Quantity ({M['q_unit']})", fontsize=11)
+    ax.set_ylabel(f"Price ($ per {M.get('p_unit', 'crate')})", fontsize=11)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     fig.tight_layout()
@@ -552,7 +557,7 @@ def show_table(sc: dict) -> None:
     """Before/after table of who wins and loses (numeric policy questions only)."""
     control = sc.get("num", {}).get("control")
     if control and sc["kind"] in TABLE_KINDS:
-        st.markdown(surplus_table_md(tuple(control)))
+        st.markdown(surplus_table_md(tuple(control), sc["num"].get("market", "peaches")))
 
 
 def show_graph(sc: dict, revealed: bool = True, table: bool = True) -> None:
@@ -562,7 +567,8 @@ def show_graph(sc: dict, revealed: bool = True, table: bool = True) -> None:
         control = sc["num"]["control"]
         st.image(numeric_graph_png(tuple(control) if control else None, sc["num"]["shade"],
                                    revealed, sc["num"].get("labels", "points"),
-                                   sc["num"].get("pre") == "market"),
+                                   sc["num"].get("pre") == "market",
+                                   sc["num"].get("market", "peaches")),
                  width="stretch")
         if revealed and table:
             show_table(sc)
@@ -749,21 +755,27 @@ def _deck_settings() -> list[str] | None:
     """Returns a new question order if the instructor starts a new deck."""
     with st.expander("Deck settings", expanded=False):
         preset = st.radio("Deck", list(DECKS) + ["Everything"], horizontal=True)
-        kinds = st.multiselect(
-            "Question types",
-            options=list(KIND_LABELS),
-            default=DECKS.get(preset, list(KIND_LABELS)),
-            format_func=KIND_LABELS.get,
-            key=f"sh_kinds_{preset}",
-        )
-        pool = [s for s in SCENARIOS if s["kind"] in kinds]
+        deck = DECKS.get(preset)
+        if isinstance(deck, dict):  # a fixed list of scenario ids, in order
+            pool = [SCENARIO_BY_ID[sid] for sid in deck["ids"]]
+        else:
+            kinds = st.multiselect(
+                "Question types",
+                options=list(KIND_LABELS),
+                default=deck or list(KIND_LABELS),
+                format_func=KIND_LABELS.get,
+                key=f"sh_kinds_{preset}",
+            )
+            # topic decks keep to the peaches market; "Everything" shows all
+            pool = [s for s in SCENARIOS if s["kind"] in kinds
+                    and (deck is None or not s.get("review"))]
         chosen = st.multiselect(
             "Scenarios (in this order)",
             options=[s["id"] for s in pool],
             default=[s["id"] for s in pool],
             format_func=lambda sid: f"{SCENARIO_BY_ID[sid]['market']} — "
                                     f"{KIND_LABELS[SCENARIO_BY_ID[sid]['kind']]}",
-            key=f"sh_chosen_{preset}_{'-'.join(kinds)}",
+            key=f"sh_chosen_{preset}_{len(pool)}_{pool[0]['id'] if pool else ''}",
         )
         shuffle = st.checkbox("Shuffle order", value=False)
         if st.button("Start new room with this deck", disabled=not chosen):
@@ -804,7 +816,7 @@ def presenter_view(unlocked: bool | None = None) -> None:
     new_order = _deck_settings()
     code = st.query_params.get("room")
     if new_order or not get_room(code):
-        code = create_room(new_order or [s["id"] for s in SCENARIOS])
+        code = create_room(new_order or list(DECKS[DEFAULT_DECK]["ids"]))
         st.query_params["present"] = "1"
         st.query_params["room"] = code
         st.rerun()

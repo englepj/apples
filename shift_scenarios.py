@@ -65,10 +65,15 @@ KIND_LABELS = {
     "tax": "Taxes",
     "subsidy": "Subsidies",
     "externality": "Externalities",
+    "elasticity": "Elasticity",
 }
 
-# Groups for the deck picker on the presenter screen.
+# Groups for the deck picker on the presenter screen. A list picks question types
+# (peaches market only); a dict with "ids" is a fixed deck in that order.
+# REVIEW_IDS is defined at the bottom of this file and filled in there.
+REVIEW_IDS: list[str] = []
 DECKS = {
+    "Exam review": {"ids": REVIEW_IDS},
     "Taxes, subsidies & externalities": ["tax", "subsidy", "externality"],
     "Shifts": ["curve", "trap", "outcome", "double"],
     "Surplus & price controls": ["surplus", "control"],
@@ -83,6 +88,17 @@ MARKET = dict(
     a=20, b=1,      # demand  P = 20 - Q
     c=2, d=0.5,     # supply  P = 2 + 0.5Q
 )
+
+# A second market for the exam review deck, so its numbers differ from the
+# peaches questions. Equilibrium: P = $7, Q = 10.  CS = $50, PS = $25, total = $75.
+CHERRY_MARKET = dict(
+    name="Cherries at the Kennewick farmers' market",
+    q_unit="crates per day",
+    a=17, b=1,      # demand  P = 17 - Q
+    c=2, d=0.5,     # supply  P = 2 + 0.5Q
+)
+MARKET["unit_word"] = CHERRY_MARKET["unit_word"] = "crates"
+MARKETS = {"peaches": MARKET, "cherries": CHERRY_MARKET}
 
 CEILING_OUTCOME = [
     "Shortage of 6 crates",
@@ -464,6 +480,189 @@ for _s, _key in zip(GOV_SCENARIOS, "BDACCADBACDBDBAC"):
 for _s in SCENARIOS:
     if "num" in _s and _s not in GOV_SCENARIOS:
         _rotate_options(_s)
+
+
+# ----------------------------------------------------------------------------
+# Exam review: 20 questions, roughly easiest to hardest. The default deck.
+# New scenarios and a new market (cherries) so nothing repeats the final exam.
+# Shifts and elasticity first, then the cherry graph: equilibrium and surplus,
+# price controls, a double shift, the $3 tax, the ceiling's winners and losers,
+# the $3 subsidy, and a negative externality with its corrective tax.
+# Cherry numbers (worked out by the app on reveal):
+#   free market 10 crates at $7: CS $50, PS $25
+#   $6 ceiling: 8 sold, 11 wanted (shortage 3); CS $56, PS $16, DWL $3
+#   $11 floor:  6 sold, 18 offered (12 unsold); DWL $12
+#   $3 tax:     8 crates, buyers $9, sellers $6; revenue $24, DWL $3
+#   $3 subsidy: 12 crates, buyers $5, sellers $8; cost $36, CS +$22, PS +$11
+#   $3 external cost: best 8 crates, market makes 10; $3 tax fixes it
+# ----------------------------------------------------------------------------
+_C = CHERRY_MARKET["name"]
+
+
+def _cherry(control, shade, labels="points", **kw):
+    return dict(control=control, shade=shade, labels=labels, market="cherries", **kw)
+
+
+REVIEW_SCENARIOS = [
+    dict(id="rv_snow_tires", kind="curve", market="Snow tires in Spokane",
+         text="Forecasters predict an early, heavy snowstorm next week.",
+         options=CURVE, answer=0, d=3, s=0,
+         why="Drivers want snow tires before the storm hits, so they want more at every price: "
+             "demand shifts right. Nothing changed the cost of making or selling tires."),
+    dict(id="rv_gas_stations", kind="curve", market="Gasoline in Pasco",
+         text="Four new gas stations open along Road 68.",
+         options=CURVE, answer=2, d=0, s=3,
+         why="More sellers means more gas offered at every price: supply shifts right."),
+    dict(id="rv_avocado", kind="trap", market="Avocados",
+         text="The grocery store raises the price of avocados from $1 to $2. Nothing else changes, "
+              "and shoppers buy fewer avocados.",
+         options=TRAP, answer=3, d=0, s=0, graph="move",
+         why="Only the avocado's own price changed. Shoppers move up along the same demand curve "
+             "to a smaller quantity demanded. Demand itself didn't shift."),
+    dict(id="rv_pb_jelly", kind="curve", market="Peanut butter",
+         text="A poor grape harvest makes jelly much more expensive.",
+         options=CURVE, answer=1, d=-3, s=0,
+         why="Peanut butter and jelly are complements. Pricier jelly means fewer PB&J sandwiches, "
+             "so shoppers want less peanut butter at every price: demand shifts left."),
+    dict(id="rv_eggs", kind="outcome", market="Eggs",
+         text="Bird flu forces egg farms to cull millions of hens.",
+         options=OUTCOME, answer=1, d=0, s=-3,
+         why="Fewer hens means fewer eggs at every price: supply shifts left. Moving up along demand, "
+             "price rises and quantity falls."),
+    dict(id="rv_cable", kind="outcome", market="Cable TV subscriptions",
+         text="More households cut the cord and switch to streaming services.",
+         options=OUTCOME, answer=3, d=-3, s=0,
+         why="Streaming is a substitute that viewers now prefer, so demand for cable shifts left. "
+             "Moving down along supply, price and quantity both fall."),
+    dict(id="rv_eq", kind="surplus", market=_C,
+         text="Read the graph: what are the equilibrium price and quantity?",
+         options=["P = $7, Q = 10", "P = $10, Q = 7", "P = $7, Q = 12", "P = $8, Q = 10"],
+         answer=0, num=_cherry(None, "eq", "intercepts"),
+         why="Demand and supply cross at 10 crates and $7. Every surplus question that follows "
+             "starts from this point."),
+    dict(id="rv_elastic_good", kind="elasticity", market="Price elasticity of demand", graph="none",
+         text="Which of these has the most elastic demand?",
+         options=["One brand of bottled water at the grocery store", "Insulin for a diabetic patient",
+                  "Gasoline over the next week", "Table salt"],
+         answer=0,
+         why="A single brand of water has many close substitutes on the same shelf, so a small price rise "
+             "sends buyers to another brand. Insulin is a necessity, gas is hard to replace in a week, and "
+             "salt is a tiny share of the budget: all three are inelastic."),
+    dict(id="rv_ramen", kind="curve", market="Instant ramen",
+         text="Wages rise across the Tri-Cities, and household incomes go up.",
+         options=CURVE, answer=1, d=-3, s=0,
+         why="Ramen is an inferior good: when incomes rise, people trade up to other meals. "
+             "Demand for ramen shifts left. (The trap is assuming higher income always raises demand.)"),
+    dict(id="rv_cs", kind="surplus", market=_C,
+         text="How much consumer surplus is there at equilibrium?",
+         options=["$50", "$25", "$100", "$35"],
+         answer=0, num=_cherry(None, "cs"),
+         why="CS is the triangle under demand and above the price. Base: 10 crates. Height: from the $17 "
+             "intercept down to $7, so $10. ½ × 10 × $10 = $50. ($25 is producer surplus; $100 forgets the ½.)"),
+    dict(id="rv_tr_test", kind="elasticity", market="Burritos from a Columbia Park food truck",
+         graph="none",
+         text="The truck cuts its burrito price from $10 to $8. It sells more burritos, but its total "
+              "revenue falls. What does that say about demand?",
+         options=["Demand is inelastic in this price range", "Demand is elastic in this price range",
+                  "Demand is unit elastic in this price range",
+                  "Nothing; you need the midpoint formula to tell"],
+         answer=0,
+         why="Total revenue test: when price and total revenue move in the same direction, demand is "
+             "inelastic. The extra burritos sold weren't enough to make up for the lower price."),
+    dict(id="rv_ceiling", kind="control", market=_C,
+         text="The city caps cherry prices at $6 per crate. What happens?",
+         options=["Shortage of 3 crates", "Surplus of 3 crates", "Shortage of 1 crate",
+                  "No effect: the ceiling isn't binding"],
+         answer=0, num=_cherry(("ceiling", 6), "all"),
+         why="Follow the $6 line: it meets supply at 8 crates and demand at 11. Buyers want 11 but sellers "
+             "offer only 8. Shortage = 11 − 8 = 3, and only 8 crates trade."),
+    dict(id="rv_floor", kind="control", market=_C,
+         text="Instead, the state sets a minimum price of $11 per crate. How many crates sell, and how many "
+              "go unsold?",
+         options=["6 sell; 12 go unsold", "10 sell; none go unsold", "18 sell; 12 go unsold",
+                  "6 sell; 4 go unsold"],
+         answer=0, num=_cherry(("floor", 11), "all"),
+         why="Follow the $11 line: it meets demand at 6 crates and supply at 18. Buyers take only 6, "
+             "so growers are left with 18 − 6 = 12 unsold crates. (4 is how far the sales fell from 10.)"),
+    dict(id="rv_wheat", kind="double", market="Wheat",
+         text="Farmers bring in a record harvest at the same time a low-carb diet trend cuts how much "
+              "bread people eat.",
+         options=DOUBLE, answer=1, d=-2, s=3,
+         why="Supply right pushes price down and quantity up; demand left pushes both down. Price falls "
+             "for sure; the change in quantity depends on which shift is bigger."),
+    dict(id="rv_tax_qp", kind="tax", market=_C,
+         text="Back to the free market. The city puts a $3-per-crate tax on cherry growers. How many crates "
+              "sell, what do shoppers pay, and what do growers keep?",
+         options=["8 crates; shoppers pay $9, growers keep $6",
+                  "10 crates; shoppers pay $10, growers keep $7",
+                  "8 crates; shoppers pay $10, growers keep $7",
+                  "7 crates; shoppers pay $10, growers keep $7"],
+         answer=0, num=_cherry(("tax", 3, "sellers"), "eq", "intercepts"),
+         why="S + tax starts at $5 and crosses demand at 8 crates and $9: that's what shoppers pay. Growers "
+             "send $3 to the city and keep $6. Shoppers' price rose $2 and growers' fell $1, so the price "
+             "does not rise by the full tax."),
+    dict(id="rv_tax_rev_dwl", kind="tax", market=_C,
+         text="With the $3 tax, how much revenue does the city collect, and how big is the deadweight loss?",
+         options=["Revenue $24; deadweight loss $3", "Revenue $30; deadweight loss $3",
+                  "Revenue $24; no deadweight loss", "Revenue $24; deadweight loss $6"],
+         answer=0, num=_cherry(("tax", 3, "sellers"), "all"),
+         why="Revenue is $3 × 8 crates = $24 ($30 uses the old 10 crates). Crates 9 and 10 no longer sell: "
+             "½ × 2 × $3 = $3 of lost surplus. ($6 forgets the ½.)"),
+    dict(id="rv_ceiling_winlose", kind="control", market=_C,
+         text="Back to the $6 price ceiling. Who wins and who loses, and by how much? (Assume the 8 crates "
+              "go to the buyers who value them most.)",
+         options=["Shoppers +$6, growers −$9", "Shoppers +$8, growers −$8",
+                  "Shoppers +$9, growers −$9", "Shoppers −$6, growers +$9"],
+         answer=0, num=_cherry(("ceiling", 6), "all"),
+         why="Shoppers save $1 on each of the 8 crates they still buy (+$8) but lose the small triangle on the "
+             "2 crates no longer sold (−$2): net +$6, CS $50 → $56. Growers fall from $25 to $16 (−$9). "
+             "Together they lose $3: the deadweight loss."),
+    dict(id="rv_subsidy", kind="subsidy", market=_C,
+         text="Instead of a tax, the state pays growers $3 per crate. What does it cost taxpayers, and how "
+              "much do shoppers and growers gain together?",
+         options=["Costs $36; they gain $33 together", "Costs $30; they gain $30 together",
+                  "Costs $36; they gain $36 together", "Costs $36; they gain $39 together"],
+         answer=0, num=_cherry(("subsidy", 3, "sellers"), "all"),
+         why="12 crates sell (shoppers pay $5, growers get $8), so the subsidy costs $3 × 12 = $36. CS rises "
+             "$50 → $72 (+$22) and PS $25 → $36 (+$11): $33 together. The missing $3 is deadweight loss on "
+             "crates 11 and 12, which cost more to grow than shoppers value them."),
+    dict(id="rv_ext_neg", kind="externality", market=_C,
+         text="Back to the free market. Growers run loud wind machines on frosty nights, and the noise costs "
+              "neighbors about $3 for every crate grown (the MSC line). What is the best quantity for society, "
+              "and what does the market produce?",
+         options=["Best is 8 crates; the market makes 10", "Best is 10; the market already makes it",
+                  "Best is 12 crates; the market makes 10", "Best is 7 crates; the market makes 10"],
+         answer=0, num=_cherry(("externality", -3), "all", "intercepts"),
+         why="Marginal social cost is supply plus $3, starting at $5. It crosses demand at 8 crates. Growers "
+             "don't pay the neighbors' cost, so the market goes on to 10. Crates 9 and 10 cost society more "
+             "than shoppers value them: a $3 deadweight loss."),
+    dict(id="rv_ext_fix", kind="externality", market=_C,
+         text="With that $3 cost to neighbors, the city adds the same $3-per-crate tax on growers. "
+              "What does the tax do now?",
+         options=["Moves the market to 8 crates and removes the deadweight loss",
+                  "Creates a $3 deadweight loss, like the tax did before",
+                  "Nothing, because the neighbors don't get the money",
+                  "Cuts the market too far, to 6 crates"],
+         answer=0, num=_cherry(("externality_fix", -3), "all", "intercepts"),
+         why="The tax makes growers pay for the noise, so S + tax lands on the MSC line and the market stops at "
+             "8 crates. Without the externality, this tax wasted $3; here it removes $3 of waste and raises $24. "
+             "That's a Pigouvian tax."),
+]
+for _sc in REVIEW_SCENARIOS:
+    _sc["review"] = True
+
+# Balanced key, five of each letter, no letter more than twice in a row.
+# Questions with shared option lists (CURVE, OUTCOME, DOUBLE, TRAP) keep their order.
+_REVIEW_KEY = "ACDBBDACBDACDBACBDCA"
+for _s, _key in zip(REVIEW_SCENARIOS, _REVIEW_KEY):
+    if _s["options"] in (CURVE, OUTCOME, DOUBLE, TRAP):
+        assert "ABCDE"[_s["answer"]] == _key, _s["id"]
+    else:
+        _rotate_options(_s, _key)
+
+SCENARIOS += REVIEW_SCENARIOS
+REVIEW_IDS.extend(s["id"] for s in REVIEW_SCENARIOS)
+DEFAULT_DECK = "Exam review"
 
 SCENARIO_BY_ID = {s["id"]: s for s in SCENARIOS}
 
