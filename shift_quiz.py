@@ -550,6 +550,79 @@ def numeric_graph_png(control: tuple | None, shade: str, revealed: bool,
     return buf.getvalue()
 
 
+MR_COLOR = "#0d9488"
+PROFIT_COLOR = "#16a34a"
+
+
+@st.cache_data(show_spinner=False)
+def monopoly_graph_png(a: float, b: float, mc: float, revealed: bool,
+                       q_unit: str = "units", p_unit: str = "unit") -> bytes:
+    """Single-price monopoly: demand P = a - bQ, MR = a - 2bQ, constant MC (= ATC).
+    The question shows the curves with labeled intercepts; the reveal marks MR = MC,
+    the price read off demand, the profit box and the deadweight loss."""
+    qm = (a - mc) / (2 * b)
+    pm = a - b * qm
+    qc = (a - mc) / b
+    qmax = int(-(-(a / b) // 2) * 2)  # room for demand's quantity intercept
+    pmax = int(-(-(a + 2) // 2) * 2)
+    fig, ax = plt.subplots(figsize=(6.4, 5.0), dpi=130)
+    ax.plot([0, a / b], [a, 0], color=DEMAND_COLOR, lw=2.6, zorder=3)
+    ax.plot([0, a / (2 * b)], [a, 0], color=MR_COLOR, lw=2.4, ls="--", zorder=3)
+    ax.axhline(mc, color=SUPPLY_COLOR, lw=2.6, zorder=3)
+    ax.text(min(a / b - 1.2, qmax - 1.5), b * 1.2 + 0.6, "D", color=DEMAND_COLOR, fontsize=14,
+            weight="bold")
+    ax.text(a / (2 * b) - 2.7, 1.0, "MR", color=MR_COLOR, fontsize=13,
+            weight="bold")
+    ax.text(qmax - 3.2, mc + 0.5, "MC = ATC", color=SUPPLY_COLOR, fontsize=12, weight="bold")
+
+    def point(q, p, color, offset):
+        ax.plot(q, p, "o", color=color, ms=6.5, zorder=8, clip_on=False)
+        text = f"${p:g}" if q == 0 else f"({q:g}, ${p:g})"
+        ax.annotate(text, (q, p), xytext=offset, textcoords="offset points",
+                    fontsize=11, weight="bold", color=color, zorder=9,
+                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.8))
+
+    point(0, a, DEMAND_COLOR, (8, -4))
+    point(0, mc, SUPPLY_COLOR, (8, 4))
+    point(a / (2 * b), 0, MR_COLOR, (6, 6))
+    point(a / b, 0, DEMAND_COLOR, (6, 6))
+    if revealed:
+        ax.fill([0, 0, qm, qm], [mc, pm, pm, mc], color=PROFIT_COLOR, alpha=0.22, zorder=1)
+        ax.text(qm * 0.36, (mc + pm) / 2, f"Profit = {_money((pm - mc) * qm)}", ha="center",
+                va="center", fontsize=11.5, weight="bold", color="#14532d", zorder=6)
+        ax.fill([qm, qm, qc], [pm, mc, mc], color=DWL_COLOR, alpha=0.42, hatch="///",
+                edgecolor=DWL_COLOR, zorder=1)
+        dwl = 0.5 * (qc - qm) * (pm - mc)
+        ax.annotate(f"DWL = {_money(dwl)}", (qm + (qc - qm) / 3, mc + (pm - mc) / 3),
+                    xytext=(qm + (qc - qm) / 3 + 2.5, pm + 2.5), fontsize=11, weight="bold",
+                    color="#374151", arrowprops=dict(arrowstyle="-", color="#374151", lw=1))
+        ax.plot([qm, qm], [0, pm], ls=":", color="black", lw=1.2)
+        ax.plot([0, qm], [pm, pm], ls=":", color="black", lw=1.2)
+        point(qm, mc, MR_COLOR, (8, -16))
+        point(qm, pm, DEMAND_COLOR, (8, 4))
+        point(qc, mc, OLD_COLOR, (6, -16))
+    ax.set_xlim(0, qmax)
+    ax.set_ylim(0, pmax)
+    ax.set_xticks(range(0, qmax + 1, 2))
+    ax.set_yticks(range(0, pmax + 1, 2))
+    ax.set_yticklabels([f"${v}" for v in range(0, pmax + 1, 2)])
+    ax.grid(True, color="#d1d5db", lw=0.6, zorder=0)
+    ax.set_xlabel(f"Quantity ({q_unit})", fontsize=11)
+    ax.set_ylabel(f"Price ($ per {p_unit})", fontsize=11)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    fig.tight_layout()
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png")
+    plt.close(fig)
+    return buf.getvalue()
+
+
+def has_exhibit(sc: dict) -> bool:
+    """Questions whose graph or table goes up with the question, before the reveal."""
+    return "num" in sc or "mono" in sc or "table" in sc
+
+
 TABLE_KINDS = ("control", "tax", "subsidy", "externality")
 
 
@@ -561,7 +634,14 @@ def show_table(sc: dict) -> None:
 
 
 def show_graph(sc: dict, revealed: bool = True, table: bool = True) -> None:
-    if sc.get("graph") == "none":
+    if "table" in sc:  # a data table students read (costs, buyers)
+        st.markdown(sc["table"])
+    if "mono" in sc:
+        m = sc["mono"]
+        st.image(monopoly_graph_png(m["a"], m["b"], m["mc"], revealed, m.get("q_unit", "units"),
+                                    m.get("p_unit", "unit")), width="stretch")
+        return
+    if sc.get("graph") in ("none", "table"):
         return
     if "num" in sc:
         control = sc["num"]["control"]
@@ -664,7 +744,7 @@ def _student_panel(code: str, token: str) -> None:
                f"{KIND_LABELS[sc['kind']]}")
     st.markdown(f"<div class='sh-market'>Market: {sc['market']}</div>"
                 f"<div class='sh-text'>{sc['text']}</div>", unsafe_allow_html=True)
-    if "num" in sc and phase != "revealed":
+    if has_exhibit(sc) and phase != "revealed":
         show_graph(sc, revealed=False)
     st.write("")
 
@@ -696,7 +776,7 @@ def _student_panel(code: str, token: str) -> None:
         else:
             st.error(f"Not quite. Answer: **{LETTERS[sc['answer']]}**.")
         st.write(sc["why"])
-        if "num" in sc:
+        if has_exhibit(sc):
             show_graph(sc)
         elif sc.get("graph") != "none":
             with st.expander("Show the graph"):
@@ -826,7 +906,7 @@ def presenter_view(unlocked: bool | None = None) -> None:
     phase = room["phase"]
 
     # ---- header: question | graph | join info, all on one screen
-    has_graph = sc.get("graph") != "none" and ("num" in sc or phase == "revealed")
+    has_graph = has_exhibit(sc) or (sc.get("graph") != "none" and phase == "revealed")
     if has_graph:
         left, mid, right = st.columns([4.2, 4.2, 1.3], gap="medium")
     else:

@@ -65,7 +65,10 @@ KIND_LABELS = {
     "tax": "Taxes",
     "subsidy": "Subsidies",
     "externality": "Externalities",
-    "elasticity": "Elasticity",
+    "elasticity": "Elasticity & revenue",
+    "costs": "Costs & output",
+    "monopoly": "Monopoly & MR",
+    "segmentation": "Market segmentation",
 }
 
 # Groups for the deck picker on the presenter screen. A list picks question types
@@ -483,11 +486,11 @@ for _s in SCENARIOS:
 
 
 # ----------------------------------------------------------------------------
-# Exam review: 20 questions, roughly easiest to hardest. The default deck.
-# New scenarios and a new market (cherries) so nothing repeats the final exam.
-# Shifts and elasticity first, then the cherry graph: equilibrium and surplus,
-# price controls, a double shift, the $3 tax, the ceiling's winners and losers,
-# the $3 subsidy, and a negative externality with its corrective tax.
+# Exam review: 28 questions, roughly easiest to hardest. The default deck.
+# New scenarios and new numbers so nothing repeats the final exam. Shifts and
+# elasticity first, then the cherry graph (surplus, price controls), a
+# price-taking tamale truck's cost table, a patent monopoly's MR graph, taxes,
+# market segmentation at a movie theater, long-run entry, and externalities.
 # Cherry numbers (worked out by the app on reveal):
 #   free market 10 crates at $7: CS $50, PS $25
 #   $6 ceiling: 8 sold, 11 wanted (shortage 3); CS $56, PS $16, DWL $3
@@ -504,26 +507,12 @@ def _cherry(control, shade, labels="points", **kw):
 
 
 REVIEW_SCENARIOS = [
-    dict(id="rv_snow_tires", kind="curve", market="Snow tires in Spokane",
-         text="Forecasters predict an early, heavy snowstorm next week.",
-         options=CURVE, answer=0, d=3, s=0,
-         why="Drivers want snow tires before the storm hits, so they want more at every price: "
-             "demand shifts right. Nothing changed the cost of making or selling tires."),
-    dict(id="rv_gas_stations", kind="curve", market="Gasoline in Pasco",
-         text="Four new gas stations open along Road 68.",
-         options=CURVE, answer=2, d=0, s=3,
-         why="More sellers means more gas offered at every price: supply shifts right."),
     dict(id="rv_avocado", kind="trap", market="Avocados",
          text="The grocery store raises the price of avocados from $1 to $2. Nothing else changes, "
               "and shoppers buy fewer avocados.",
          options=TRAP, answer=3, d=0, s=0, graph="move",
          why="Only the avocado's own price changed. Shoppers move up along the same demand curve "
              "to a smaller quantity demanded. Demand itself didn't shift."),
-    dict(id="rv_pb_jelly", kind="curve", market="Peanut butter",
-         text="A poor grape harvest makes jelly much more expensive.",
-         options=CURVE, answer=1, d=-3, s=0,
-         why="Peanut butter and jelly are complements. Pricier jelly means fewer PB&J sandwiches, "
-             "so shoppers want less peanut butter at every price: demand shifts left."),
     dict(id="rv_eggs", kind="outcome", market="Eggs",
          text="Bird flu forces egg farms to cull millions of hens.",
          options=OUTCOME, answer=1, d=0, s=-3,
@@ -618,7 +607,7 @@ REVIEW_SCENARIOS = [
              "2 crates no longer sold (−$2): net +$6, CS $50 → $56. Growers fall from $25 to $16 (−$9). "
              "Together they lose $3: the deadweight loss."),
     dict(id="rv_subsidy", kind="subsidy", market=_C,
-         text="Instead of a tax, the state pays growers $3 per crate. What does it cost taxpayers, and how "
+         text="Back to the free market. Instead of a tax, the state pays growers $3 per crate. What does it cost taxpayers, and how "
               "much do shoppers and growers gain together?",
          options=["Costs $36; they gain $33 together", "Costs $30; they gain $30 together",
                   "Costs $36; they gain $36 together", "Costs $36; they gain $39 together"],
@@ -648,12 +637,142 @@ REVIEW_SCENARIOS = [
              "8 crates. Without the externality, this tax wasted $3; here it removes $3 of waste and raises $24. "
              "That's a Pigouvian tax."),
 ]
+# ---- Costs, monopoly, segmentation, elasticity (added for the final review) ----
+# Tamale truck, a price taker. FC $20; MC 10, 6, 6, 8, 10, 14, 18.
+# At $16: make 6 dozen (MC of the 7th is $18), profit $96 - $74 = $22.
+# Long run: entry pushes price to min ATC = $12 at 5 dozen, zero economic profit.
+_TAMALE_TC = [20, 30, 36, 42, 50, 60, 74, 92]
+TAMALE_TABLE = ("| Dozens per hour | Total cost | Marginal cost | Average total cost |\n"
+                "|---:|---:|---:|---:|\n"
+                + "\n".join(
+                    f"| {q} | ${tc} | "
+                    + ("—" if q == 0 else f"${tc - _TAMALE_TC[q - 1]}") + " | "
+                    + ("—" if q == 0 else f"${tc / q:.2f}") + " |"
+                    for q, tc in enumerate(_TAMALE_TC)))
+_TAMALE = "Tamales from a food truck (one of many trucks, so it takes the market price)"
+
+# Patent monopoly: demand P = 22 - Q, MR = 22 - 2Q, MC = ATC = $6.
+# MR = MC at 8 (thousand packs), price $14, profit $64; competition would make 16 at $6.
+_MONO = dict(a=22, b=1, mc=6, q_unit="thousand packs per month", p_unit="pack")
+_DRUG = "AllerGo, a patented allergy medicine (no generics yet)"
+
+# Movie theater: 4 adults will pay up to $15, 6 students up to $8; $2 cost per ticket.
+# One price: $8 to all = $60 profit ($15 to adults only = $52). Separate prices: $88.
+THEATER_TABLE = ("| Group | Moviegoers | Most each will pay |\n|---|---:|---:|\n"
+                 "| Adults | 4 | $15 |\n| Students | 6 | $8 |\n\n"
+                 "Each ticket sold costs the theater $2 (cleaning, staff).")
+_THEATER = "Tuesday night at the Fairchild movie theater"
+
+REVIEW_SCENARIOS += [
+    dict(id="rv_matinee", kind="elasticity", market="Matinee tickets at a Richland theater",
+         graph="none",
+         text="The theater cuts the matinee price from $12 to $10, and tickets sold rise from 300 to 400. "
+              "What does that say about demand?",
+         options=["Demand is elastic in this price range", "Demand is inelastic in this price range",
+                  "Demand is unit elastic in this price range", "Demand is perfectly inelastic"],
+         answer=0,
+         why="Revenue went from $12 × 300 = $3,600 to $10 × 400 = $4,000. Price fell and revenue rose: "
+             "they moved in opposite directions, so demand is elastic. Buyers responded more than the price cut."),
+    dict(id="rv_bus_fares", kind="elasticity", market="Ben Franklin Transit bus fares", graph="none",
+         text="The transit agency needs more fare revenue, and its riders' demand is inelastic. "
+              "What should it do to fares?",
+         options=["Raise fares: riders cut back only a little, so revenue rises",
+                  "Lower fares: more riders always means more revenue",
+                  "Leave fares alone: elasticity doesn't affect revenue",
+                  "Lower fares: inelastic demand means riders are price-sensitive"],
+         answer=0,
+         why="With inelastic demand, quantity falls by a smaller percentage than price rises, so price and "
+             "revenue move together. A fare increase brings in more money (though fewer people ride)."),
+    dict(id="rv_tamale_q", kind="costs", market=_TAMALE, graph="table", table=TAMALE_TABLE,
+         text="The market price is $16 a dozen. How many dozen should the truck make each hour to "
+              "maximize profit?",
+         options=["6 dozen", "5 dozen", "7 dozen", "3 dozen"],
+         answer=0,
+         why="Keep making another dozen as long as its marginal cost is no more than the $16 price. The 6th "
+             "dozen costs $14 (worth it); the 7th costs $18 (not worth it). So P = MC at 6. (5 is where ATC is "
+             "lowest, but the price, not ATC, decides how much to make.)"),
+    dict(id="rv_tamale_profit", kind="costs", market=_TAMALE, graph="table", table=TAMALE_TABLE,
+         text="At $16 a dozen and the best output, how much profit does the truck make per hour?",
+         options=["$22", "$96", "$24", "$20"],
+         answer=0,
+         why="Revenue: $16 × 6 = $96. Total cost of 6 dozen: $74. Profit = $96 − $74 = $22, the same as "
+             "($16 − $12.33 ATC) × 6. ($96 is revenue, not profit; $20 is the profit at 5 or 7 dozen.)"),
+    dict(id="rv_mono_q", kind="monopoly", market=_DRUG, graph="none", mono=_MONO,
+         text="The patent holder is the only seller. How much should it produce to maximize profit?",
+         options=["8 thousand packs", "16 thousand packs", "11 thousand packs", "14 thousand packs"],
+         answer=0,
+         why="Profit is highest where marginal revenue equals marginal cost: MR crosses the $6 MC line at 8. "
+             "(16 is where demand meets MC, the competitive amount; 11 is where MR = 0, which maximizes "
+             "revenue, not profit.)"),
+    dict(id="rv_mono_p", kind="monopoly", market=_DRUG, graph="none", mono=_MONO,
+         text="Producing that amount, what price does the patent holder charge?",
+         options=["$14 per pack", "$6 per pack", "$11 per pack", "$22 per pack"],
+         answer=0,
+         why="Go up from 8 to the demand curve, not to MR: buyers will pay $14 for 8 thousand packs. Price is "
+             "above MC, so profit is ($14 − $6) × 8 = $64, and the units between 8 and 16 that buyers value "
+             "above cost are never made: a $32 deadweight loss."),
+    dict(id="rv_seg_need", kind="segmentation", market="A climbing gym in Kennewick", graph="none",
+         text="The gym wants to charge students less than everyone else. What does it need for that to work?",
+         options=["A way to tell the groups apart (like a student ID) and to stop students reselling passes",
+                  "Lower costs for serving students than for serving adults",
+                  "One price for everyone first, then a discount for anyone who asks",
+                  "Many competing gyms nearby charging the same price"],
+         answer=0,
+         why="Market segmentation needs some pricing power, a way to sort buyers into groups that value the "
+             "good differently, and a way to stop the low-price group from reselling to the high-price group. "
+             "Costs don't have to differ."),
+    dict(id="rv_seg_one", kind="segmentation", market=_THEATER, graph="table", table=THEATER_TABLE,
+         text="If the theater must charge everyone the same price, which price maximizes profit, and what "
+              "is the profit?",
+         options=["$8; profit $60", "$15; profit $52", "$8; profit $80", "$15; profit $60"],
+         answer=0,
+         why="At $15 only the 4 adults come: 4 × ($15 − $2) = $52. At $8 all 10 come: 10 × ($8 − $2) = $60. "
+             "So $8 wins. ($80 forgets the $2 cost of each ticket.)"),
+    dict(id="rv_seg_two", kind="segmentation", market=_THEATER, graph="table", table=THEATER_TABLE,
+         text="Now the theater checks student IDs: adults pay $15, students pay $8. What is its profit?",
+         options=["$88", "$108", "$60", "$52"],
+         answer=0,
+         why="Adults: 4 × ($15 − $2) = $52. Students: 6 × ($8 − $2) = $36. Total $88, which beats the $60 "
+             "from one price by $28. ($108 is revenue, before the $2-per-ticket cost.)"),
+    dict(id="rv_tamale_lr", kind="costs", market=_TAMALE, graph="table", table=TAMALE_TABLE,
+         text="Trucks earning profit at $16 attract new trucks to the market. In the long run, what price "
+              "does the market settle at, and what does this truck earn?",
+         options=["$12, with zero economic profit", "$16, the same profit as now",
+                  "$6, the lowest marginal cost", "$14, with a smaller profit"],
+         answer=0,
+         why="Entry adds supply and pushes the price down until profit is gone: price = lowest ATC = $12 "
+             "(at 5 dozen). At $12 the truck makes 5 dozen, and revenue $60 just covers its $60 total cost. "
+             "Zero economic profit still pays every cost, including the owner's time."),
+    dict(id="rv_mono_elastic", kind="monopoly", market=_DRUG, graph="none", mono=_MONO,
+         text="On this graph, MR hits zero at 11 thousand packs. A profit-maximizing monopolist with any cost "
+              "above zero always produces on which part of its demand curve?",
+         options=["The elastic part, where MR is positive", "The inelastic part, where MR is negative",
+                  "Exactly the unit elastic point, where MR is zero",
+                  "Wherever price is lowest"],
+         answer=0,
+         why="MR = MC and MC is positive, so MR must be positive. MR is positive only where cutting the price "
+             "raises revenue: the elastic part of demand, to the left of 11. Where demand is inelastic, a "
+             "monopolist could raise its price, sell less, and gain revenue while saving on costs."),
+]
+
 for _sc in REVIEW_SCENARIOS:
     _sc["review"] = True
 
-# Balanced key, five of each letter, no letter more than twice in a row.
+# Easiest to hardest.
+_REVIEW_ORDER = [
+    "rv_avocado", "rv_eggs", "rv_cable", "rv_elastic_good", "rv_ramen", "rv_tr_test", "rv_matinee",
+    "rv_eq", "rv_cs", "rv_bus_fares", "rv_ceiling", "rv_floor", "rv_wheat",
+    "rv_tamale_q", "rv_tamale_profit", "rv_mono_q", "rv_mono_p", "rv_tax_qp", "rv_tax_rev_dwl",
+    "rv_seg_need", "rv_seg_one", "rv_seg_two", "rv_ceiling_winlose", "rv_tamale_lr",
+    "rv_mono_elastic", "rv_subsidy", "rv_ext_neg", "rv_ext_fix",
+]
+_by_id = {sc["id"]: sc for sc in REVIEW_SCENARIOS}
+assert sorted(_REVIEW_ORDER) == sorted(_by_id), "review order must list every review question once"
+REVIEW_SCENARIOS = [_by_id[sid] for sid in _REVIEW_ORDER]
+
+# Balanced key, seven of each letter, no letter more than twice in a row.
 # Questions with shared option lists (CURVE, OUTCOME, DOUBLE, TRAP) keep their order.
-_REVIEW_KEY = "ACDBBDACBDACDBACBDCA"
+_REVIEW_KEY = "DBDABDDCBCDDBADCCBABCACAACAB"
 for _s, _key in zip(REVIEW_SCENARIOS, _REVIEW_KEY):
     if _s["options"] in (CURVE, OUTCOME, DOUBLE, TRAP):
         assert "ABCDE"[_s["answer"]] == _key, _s["id"]

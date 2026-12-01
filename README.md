@@ -18,11 +18,13 @@ Pick a game from the sidebar:
 - **📈 Shift Happens**: supply and demand shifts. A news event goes on the projector
   ("A late frost hits the Yakima Valley..."), students vote A–D on their phones after
   scanning a QR code, and the reveal shows the answer, the before/after graph, and a
-  one-line explanation. The presenter screen opens on the **Exam review** deck: 20
-  questions from easiest to hardest (shifts, shift vs. movement, elasticity and the total
-  revenue test, then surplus, a price ceiling and floor, a double shift, a $3 tax, a $3
-  subsidy, and a negative externality) on a separate cherries market (equilibrium 10 crates
-  at $7), with a balanced A–D key. The other decks stay under Deck settings.
+  one-line explanation. The presenter screen opens on the **Exam review** deck: 28
+  questions from easiest to hardest: shifts, shift vs. movement, elasticity and the total
+  revenue test; surplus, a price ceiling and floor, a $3 tax and subsidy and a negative
+  externality on a cherries market (10 crates at $7); a price-taking food truck's cost
+  table (output from MC, profit, long-run price); a patent monopoly's D/MR/MC graph
+  (output from MR = MC, price from demand, why it stays on the elastic part); and market
+  segmentation at a movie theater. Balanced A–D key. The other decks stay under Deck settings.
   The government deck has 16 questions on the peaches market:
   a $3-per-crate tax (how it shifts supply, who bears it, revenue, who loses how much,
   deadweight loss, taxing buyers vs. sellers), a $3 subsidy (the mirror image), and
